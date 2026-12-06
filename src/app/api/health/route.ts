@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMetricsSnapshot, getPersistenceMode, loadState } from "@/lib/erp/store";
+import { getBlobDiag, getMetricsSnapshot, getPersistenceMode, loadState } from "@/lib/erp/store";
 
 export async function GET() {
   const state = await loadState();
@@ -8,6 +8,7 @@ export async function GET() {
     service: "enterprisex-nextjs",
     version: "1.0.0",
     persistenceMode: getPersistenceMode(),
+    blobDiag: getBlobDiag(),
     counts: {
       accounts: state.chartOfAccounts.length,
       vendors: state.vendors.length,

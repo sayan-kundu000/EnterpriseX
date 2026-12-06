@@ -10,6 +10,15 @@ const LOCAL_STATE_FILE = path.join(LOCAL_DATA_DIR, "enterprisex-state.json");
 
 let memoryState: ErpDatabaseState | null = null;
 let mutexChain: Promise<void> = Promise.resolve();
+let blobDiag: { ok: boolean; consistency: string; detail: string } = {
+  ok: false,
+  consistency: "untested",
+  detail: "not initialized",
+};
+
+export function getBlobDiag() {
+  return { ...blobDiag };
+}
 
 export interface ErpMetrics {
   requestsTotal: number;
@@ -65,31 +74,80 @@ function isNetlifyRuntime(): boolean {
   return Boolean(process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT || process.env.SITE_ID);
 }
 
+function timedBlobFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const signal = AbortSignal.timeout(2500);
+  return globalThis.fetch(input, { ...init, signal });
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function readFromNetlifyBlobs(): Promise<ErpDatabaseState | null> {
   if (!isNetlifyRuntime()) return null;
-  try {
-    const { getStore } = await import("@netlify/blobs");
-    const store = getStore({ name: BLOB_STORE_NAME, consistency: "strong" });
-    const data = await store.get(BLOB_KEY, { type: "json" });
-    if (data && typeof data === "object") {
-      return data as ErpDatabaseState;
+  const { getStore } = await import("@netlify/blobs");
+  for (const consistency of ["strong", "eventual"] as const) {
+    try {
+      const store = getStore({
+        name: BLOB_STORE_NAME,
+        consistency,
+        fetch: timedBlobFetch as typeof fetch,
+      });
+      const data = await withTimeout(
+        store.get(BLOB_KEY, { type: "json" }),
+        3500,
+        `blobs.get(${consistency})`
+      );
+      blobDiag = {
+        ok: true,
+        consistency,
+        detail: data ? "loaded" : "empty",
+      };
+      if (data && typeof data === "object") {
+        return data as ErpDatabaseState;
+      }
+      return null;
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      blobDiag = { ok: false, consistency, detail: msg };
+      logStructured("warn", "blobs.read_fallback", { consistency, error: msg });
     }
-    return null;
-  } catch {
-    return null;
   }
+  return null;
 }
 
 async function writeToNetlifyBlobs(state: ErpDatabaseState): Promise<boolean> {
   if (!isNetlifyRuntime()) return false;
-  try {
-    const { getStore } = await import("@netlify/blobs");
-    const store = getStore({ name: BLOB_STORE_NAME, consistency: "strong" });
-    await store.setJSON(BLOB_KEY, state);
-    return true;
-  } catch {
-    return false;
+  const { getStore } = await import("@netlify/blobs");
+  for (const consistency of ["strong", "eventual"] as const) {
+    try {
+      const store = getStore({
+        name: BLOB_STORE_NAME,
+        consistency,
+        fetch: timedBlobFetch as typeof fetch,
+      });
+      await withTimeout(store.setJSON(BLOB_KEY, state), 3500, `blobs.set(${consistency})`);
+      blobDiag = { ok: true, consistency, detail: "saved" };
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      blobDiag = { ok: false, consistency, detail: msg };
+      logStructured("warn", "blobs.write_fallback", { consistency, error: msg });
+    }
   }
+  return false;
 }
 
 function readFromLocalDisk(): ErpDatabaseState | null {
