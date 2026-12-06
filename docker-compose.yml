@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: enterprisex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-enterprisex_dev_password}
+      POSTGRES_DB: enterprisex
+    volumes:
+      - enterprisex_pgdata:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    networks:
+      - erp_private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U enterprisex -d enterprisex"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - enterprisex_redis:/data
+    networks:
+      - erp_private
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  python-finance:
+    build:
+      context: ./services/python-finance
+    ports:
+      - "8000:8000"
+    networks:
+      - erp_private
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  api-express:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      EXPRESS_PORT: 4000
+      DATABASE_URL: postgresql://enterprisex:${POSTGRES_PASSWORD:-enterprisex_dev_password}@postgres:5432/enterprisex
+      REDIS_URL: redis://redis:6379
+      PYTHON_SERVICE_URL: http://python-finance:8000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-replace-in-prod}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-replace-in-prod}
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      python-finance:
+        condition: service_healthy
+    networks:
+      - erp_private
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["npx", "tsx", "backend/src/worker.ts"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://enterprisex:${POSTGRES_PASSWORD:-enterprisex_dev_password}@postgres:5432/enterprisex
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - erp_private
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      EXPRESS_API_URL: http://api-express:4000
+      PYTHON_SERVICE_URL: http://python-finance:8000
+      DATABASE_URL: postgresql://enterprisex:${POSTGRES_PASSWORD:-enterprisex_dev_password}@postgres:5432/enterprisex
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-replace-in-prod}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-replace-in-prod}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api-express:
+        condition: service_started
+      python-finance:
+        condition: service_healthy
+    networks:
+      - erp_private
+
+volumes:
+  enterprisex_pgdata:
+  enterprisex_redis:
+
+networks:
+  erp_private:
+    driver: bridge

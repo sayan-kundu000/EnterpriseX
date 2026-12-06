@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+.pnp
+.pnp.js
+
+# Next.js / Build
+.next/
+out/
+build/
+dist/
+coverage/
+test-results/
+playwright-report/
+
+# Netlify (NEVER commit .netlify/state.json!)
+.netlify/
+
+# Local runtime state & caches
+.data/
+.test-dist/
+*.tsbuildinfo
+*.db
+*.sqlite
+*.log
+
+# Environment secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,82 @@
+{
+  "info": {
+    "name": "EnterpriseX ERP API Collection",
+    "_postman_id": "enterprisex-erp-v1",
+    "description": "Complete collection covering Auth, Finance, Procurement, Inventory, Sales, Workflows, Integrations, and Incident Recovery.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth Login (ERP Admin)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@enterprisex.local\",\n  \"password\": \"EnterpriseX!2026\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. List Chart of Accounts",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+        "url": "{{baseUrl}}/accounts?page=1&pageSize=25"
+      }
+    },
+    {
+      "name": "3. Create Purchase Order",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "po-demo-001" }
+        ],
+        "url": "{{baseUrl}}/purchase-orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"vendorId\": \"vnd-1\",\n  \"warehouseId\": \"wh-east\",\n  \"submitForApproval\": true,\n  \"lines\": [{ \"itemId\": \"itm-1\", \"qtyOrdered\": 4 }]\n}"
+        }
+      }
+    },
+    {
+      "name": "4. Run Purchase-to-Pay Capstone Workflow",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/workflows/purchase-to-pay",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"vendorId\": \"vnd-1\",\n  \"warehouseId\": \"wh-east\",\n  \"itemId\": \"itm-2\",\n  \"qty\": 5,\n  \"simulateFailureAt\": \"NONE\"\n}"
+        }
+      }
+    },
+    {
+      "name": "5. Consolidated Financial Reports",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+        "url": "{{baseUrl}}/reports"
+      }
+    },
+    {
+      "name": "6. Incident Integrity Scan",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+        "url": "{{baseUrl}}/incidents"
+      }
+    }
+  ]
+}

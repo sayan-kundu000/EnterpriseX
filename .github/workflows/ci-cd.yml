@@ -1,0 +1,87 @@
+name: EnterpriseX ERP CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  typecheck-and-secrets:
+    name: TypeScript & Secret Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Verify no .env file committed
+        run: test ! -f .env
+
+  python-finance:
+    name: Python FastAPI Finance & Reporting Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/python-finance/requirements.txt
+      - run: PYTHONPATH=services/python-finance pytest services/python-finance/tests -v
+
+  db-migration-verification:
+    name: PostgreSQL Schema & Seed Verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: enterprisex
+          POSTGRES_PASSWORD: enterprisex_ci_password
+          POSTGRES_DB: enterprisex
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Run SQL migrations and seed
+        env:
+          DATABASE_URL: postgresql://enterprisex:enterprisex_ci_password@localhost:5432/enterprisex
+        run: npm run db:migrate
+
+  unit-and-integration-tests:
+    name: ERP Core, RBAC, Workflow & API Contract Tests
+    needs: [typecheck-and-secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm test
+
+  build-next-app:
+    name: Production Next.js Build
+    needs: [typecheck-and-secrets, python-finance, db-migration-verification, unit-and-integration-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build

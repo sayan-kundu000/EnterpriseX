@@ -1,0 +1,17 @@
+services:
+  postgres:
+    restart: always
+    ports: [] # Private network only, never expose DB publicly in production
+  redis:
+    restart: always
+    ports: []
+  python-finance:
+    restart: always
+  api-express:
+    restart: always
+  worker:
+    restart: always
+  frontend:
+    restart: always
+    environment:
+      NODE_ENV: production

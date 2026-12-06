@@ -1,0 +1,224 @@
+openapi: 3.1.0
+info:
+  title: EnterpriseX ERP API
+  version: 1.0.0
+  description: >
+    Integrated Finance, Procurement, Inventory, Sales, Approvals, Workflow Engine,
+    and Incident Recovery REST API for EnterpriseX ERP.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Next.js BFF & Netlify Serverless API
+  - url: http://localhost:4000/api/v1
+    description: Standalone Express.js Modular API
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Prevents duplicate posting for POs, GRNs, Invoices, Journals, and Payments.
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user and obtain JWT access + refresh tokens
+      responses:
+        "200":
+          description: Authenticated user & token pair
+        "401":
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and issue new access token (checks revocation list)
+      responses:
+        "200":
+          description: Rotated session tokens
+  /auth/logout:
+    post:
+      summary: Revoke active JWT and refresh token
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Session revoked
+  /accounts:
+    get:
+      summary: List Chart of Accounts (paginated)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Paginated chart of accounts
+    post:
+      summary: Create new GL account
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Account created
+  /journals:
+    get:
+      summary: List posted and reversed journal entries
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Journal entries list
+    post:
+      summary: Post balanced double-entry journal (enforces debits === credits & open period)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Journal posted
+        "422":
+          description: Unbalanced journal or closed period
+  /vendors:
+    get:
+      summary: List vendors
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Vendors list
+    post:
+      summary: Register vendor
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Vendor created
+  /purchase-orders:
+    get:
+      summary: List purchase orders
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Purchase orders
+    post:
+      summary: Create purchase order (auto-routes to approval queue above user limit)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: PO created (PENDING_APPROVAL or APPROVED)
+  /approvals/{id}/decide:
+    post:
+      summary: Approve or reject pending approval (enforces approval limit & segregation of duties)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Approval decision persisted (PENDING -> APPROVED/REJECTED)
+  /goods-receipts:
+    post:
+      summary: Post Goods Receipt (updates PO qty, Stock Balance, Stock Ledger, and DR 1400 / CR 2100 journal)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: GRN posted atomically
+  /inventory:
+    get:
+      summary: Fetch stock balances and immutable stock ledger
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Stock balances and ledger
+  /sales-orders:
+    post:
+      summary: Create and stock-allocate sales order (checks credit limit and free stock)
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Sales order allocated
+  /sales-orders/{id}/fulfill:
+    post:
+      summary: Fulfill allocated sales order and post COGS journal
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Sales order fulfilled
+  /invoices:
+    post:
+      summary: Create AP (3-way matched) or AR invoice and post GL entry
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Invoice created
+        "409":
+          description: Duplicate AP invoice blocked
+  /payments:
+    post:
+      summary: Execute AP disbursement or AR receipt against posted invoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Payment settled and journal posted
+  /workflows/purchase-to-pay:
+    post:
+      summary: Capstone Purchase-to-Pay workflow orchestrator with mid-flight failure rollback proof
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Workflow committed or safely rolled back
+  /reports:
+    get:
+      summary: Consolidated financial trial balance, KPIs, and CSV export
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Financial & operational report
+  /integrations:
+    post:
+      summary: Dispatch or retry async integration event (Email, Document, Vendor API, Accounting Export)
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Integration event dispatched
+  /incidents:
+    get:
+      summary: Run cross-module integrity diagnostics
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Integrity report
+    post:
+      summary: Inject controlled failure scenario or trigger automated compensation recovery
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Incident injected or recovered
