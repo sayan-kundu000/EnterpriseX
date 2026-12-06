@@ -127,12 +127,15 @@ export function getPersistenceMode(): "netlify-blobs" | "postgres-configured" | 
 }
 
 export async function loadState(): Promise<ErpDatabaseState> {
-  if (memoryState) {
+  if (memoryState && !isNetlifyRuntime()) {
     return cloneState(memoryState);
   }
   const blobState = await readFromNetlifyBlobs();
   if (blobState) {
     memoryState = blobState;
+    return cloneState(memoryState);
+  }
+  if (memoryState) {
     return cloneState(memoryState);
   }
   const diskState = readFromLocalDisk();
